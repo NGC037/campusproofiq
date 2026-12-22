@@ -30,6 +30,7 @@
 | `DEC-019` | **India DPDP Act 2023 + Rules 2025 alignment** including Consent Firewall propagation, data-principal rights, breach tracking, and under-18 safeguards (no behavioral risk profiling of minors). | **Confirmed** | ET §4, CSD §8, TPO P10 | Privacy, Consent, Predictive |
 | `DEC-020` | **Fairness diagnostics are advisory only** (4/5ths impact ratio benchmark + small-sample suppression; restricted demographic table). | **Confirmed** | ET §4, CSD §8/App A, TPO P9G | Analytics, Fairness, DB |
 | `DEC-021` | **Python 3.14.2 development baseline** invoked via Windows Python launcher (`py -3.14 -m venv .venv`). Do not downgrade to Python 3.12 or 3.13. Dependency compatibility caveats tracked in `OPEN_QUESTIONS.md` (`OQ-002`). | **Confirmed** | PO baseline update (`py --version` → `Python 3.14.2`) | Backend, Dev Setup, CI/CD, Docker |
+| `DEC-022` | **Non-Docker / non-Docker Compose architecture:** CampusProof IQ will be developed and operated without Docker or Docker Compose. Local development targets Windows 11 native tooling: Python 3.14.2 (`.venv`), FastAPI, Next.js, native PostgreSQL 18.3 Windows service, and Alembic. Production deployment must not require Docker/Compose. Non-Docker alternatives for Redis, background jobs, object storage, transactional email, malware scanning, and coding sandbox remain deferred to their corresponding phase decisions (without weakening production security). | **Confirmed** | PO explicit infrastructure decision | Local Dev, CI/CD, Testing, Sandbox, Deployment, All Services |
 
 ---
 

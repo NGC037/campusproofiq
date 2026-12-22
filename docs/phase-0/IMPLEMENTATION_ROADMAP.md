@@ -30,7 +30,7 @@ flowchart LR
 
 ### Phase 1 — Repository Scaffolding, Core Infrastructure, Auth & Multi-Tenancy
 - **Scope:**
-  - Initialize Git repo, Docker Compose (`postgres`, `redis`, `minio`, `mailpit`, `api`, `worker`, `frontend`), CI pipelines (lint, typecheck, unit, security scan).
+  - Initialize Git repo, native Windows 11 development setup (Python 3.14.2 `.venv`, FastAPI, Next.js, native PostgreSQL 18.3 service, Alembic), CI pipelines (lint, typecheck, unit, security scan). Non-Docker service decisions (`Redis`, `Worker`, `Object Storage`, `Email`) tracked in `OPEN_QUESTIONS.md`.
   - FastAPI modular monolith skeleton, Alembic baseline, PostgreSQL **RLS** with `SET LOCAL` transaction helpers, **Transactional Outbox** + worker + DLQ, structured logging, `/health/live` & `/health/ready`.
   - Auth: Argon2id, short-lived JWT + rotating revocable HTTP-only refresh cookie, activation/reset links, rate limiting, `RoleAssignment` RBAC/ABAC guards.
   - Append-only SHA-256 hash-chained `audit_events` (app role lacks `UPDATE`/`DELETE`).
@@ -69,7 +69,7 @@ flowchart LR
 - **Scope:**
   - Question bank CRUD & versioning, AI Question Generator (draft → officer approval).
   - 3-stage **Mock Drives**: Aptitude (randomized), Machine Test (coding/SQL), Role-based AI/Structured Interview (text + optional Deepgram voice with consent).
-  - Hardened isolated **Coding & SQL Evaluation Sandbox** (`--network none`, CPU/RAM/time caps, read-only rootfs, non-root, test-case runner).
+  - Hardened isolated **Coding & SQL Evaluation Sandbox** (non-Docker isolation — separate hardened VM/OS sandbox or managed execution API per `OQ-008`: zero network/host access, CPU/RAM/time caps, non-root, test-case runner).
   - Personal Mock Drive Report (scores, weak topics, reason codes, `incomplete` ≠ `failed`, leak flagging, trend tracking).
 - **Exit Gate:** Malicious/infinite-loop code submission safely killed without host/network exposure; student receives full personal report; approved results update skill observations & learning recommendations.
 

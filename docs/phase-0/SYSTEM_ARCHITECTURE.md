@@ -45,16 +45,16 @@ flowchart TB
         D12["governance_audit_notifications"]
     end
 
-    subgraph Async["Asynchronous & Isolated Infrastructure"]
-        REDIS["Redis (Cache, Rate Limits, Broker)"]
-        WORKER["Background Workers (Celery vs RQ — OQ-001)"]
+    subgraph Async["Asynchronous & Isolated Infrastructure (Non-Docker — Options Pending)"]
+        REDIS["Redis / Cache & Rate Limit (TBD — OQ-021)"]
+        WORKER["Background Worker / Task Runner (TBD — OQ-001)"]
         OUTBOX["Transactional Outbox Relay"]
-        SANDBOX["Isolated Coding/SQL Sandbox Container (No Net/Host)"]
+        SANDBOX["Isolated Coding/SQL Execution Service (TBD — OQ-008)"]
     end
 
     subgraph Data["Persistent Storage"]
-        PG["PostgreSQL (Neon Prod / PG 16-18 Dev) + RLS"]
-        S3["S3-Compatible Object Storage (Private + Signed URLs)"]
+        PG["PostgreSQL (Native PG 18.3 Dev / Managed PG Prod) + RLS"]
+        S3["Object Storage (Local Dev Adapter / Managed S3-Compatible Prod — TBD)"]
     end
 
     subgraph External["Provider-Abstracted External Services"]
@@ -138,8 +138,8 @@ campusproofiq/
 │   ├── src/hooks/                    # TanStack Query hooks by domain
 │   ├── src/stores/                   # Lightweight Zustand UI stores
 │   └── tests/                        # Vitest + Playwright E2E
-├── sandbox/                          # Isolated coding & SQL execution runner (separate Dockerfile/image)
-├── infra/                            # docker-compose.yml (dev/test parity), Dockerfiles, CI configs
+├── sandbox/                          # Isolated coding & SQL runner boundary (non-Docker — OQ-008)
+├── infra/                            # Non-Docker setup scripts, process configs, CI workflows
 └── README.md
 ```
 
@@ -155,7 +155,7 @@ campusproofiq/
     python --version
     ```
     Expected output: `Python 3.14.2`
-  - **Compatibility status:** Live PyPI metadata check (2026-12-22, no packages installed) confirmed Python 3.14 wheels/pure-Python distributions exist for the core FastAPI stack; specific caveats (`openpyxl`, `pyzbar`, `pytesseract`, `httptools` trove classifier, `weasyprint` native libs, and `rq` POSIX `os.fork()` on Windows) are tracked in [OPEN_QUESTIONS.md](file:///C:/Users/Neha/campusproofiq/docs/phase-0/OPEN_QUESTIONS.md) (`OQ-002`). Do **not** downgrade to Python 3.12 or 3.13.
+  - **Compatibility status:** Live PyPI metadata check (2026-12-22, no packages installed) confirmed Python 3.14 wheels/pure-Python distributions exist for the core FastAPI stack; specific caveats (`openpyxl`, `pyzbar`, `pytesseract`, `httptools` trove classifier, `weasyprint` native libs vs. pure-Python `reportlab`, and `rq` POSIX `os.fork()` on Windows) are tracked in [OPEN_QUESTIONS.md](file:///C:/Users/Neha/campusproofiq/docs/phase-0/OPEN_QUESTIONS.md) (`OQ-002`). Do **not** downgrade to Python 3.12 or 3.13.
 - **Framework:** FastAPI + Pydantic v2 + SQLAlchemy 2.0 (async `asyncpg` or sync `psycopg3` — confirm in Phase 1) + Alembic.
 - **API Versioning:** Prefix all endpoints with `/api/v1/...`. Breaking changes require `/api/v2`.
 - **Standard API Contract:**
@@ -238,23 +238,32 @@ All AI calls route through `app/ai/` **Provider Abstraction Layer** (swappable a
 
 ---
 
-## 8. Background Worker & Coding Sandbox Isolation
+## 8. Background Worker & Coding Sandbox Isolation (Non-Docker)
 
-- **Background Queue:** Technology choice (`Celery` vs `RQ` vs `ARQ`) pending confirmation (`OQ-001`). **Windows Dev Note:** RQ requires `os.fork()` (POSIX-only) and will NOT run natively on Windows without Docker/WSL2; Docker Compose running Linux workers provides exact dev-to-prod parity.
-- **Coding & SQL Evaluation Sandbox (`sandbox/`):**
-  - Strictly **separate container runtime** with: zero external/internal network (`--network none`), read-only root filesystem, ephemeral `/tmp` tmpfs, non-root unprivileged UID, seccomp profile, strict CPU/memory/PIDs/wall-clock limits.
-  - Receives submission via queue/internal RPC, executes deterministic test cases against isolated language/SQL runtime, returns stdout/stderr/exit status/test results (truncated), destroys container immediately.
-  - Detailed runtime selection (custom hardened Docker worker vs self-hosted Judge0 vs gVisor/Firecracker) tracked in `OQ-008`.
+- **Infrastructure Decision (`DEC-022`):** CampusProof IQ operates **without Docker or Docker Compose** in development and production.
+- **Native Development Baseline (Windows 11):** Python **3.14.2** (`.venv` via `py -3.14`), FastAPI (`uvicorn`), Next.js (`pnpm`/`npm`), **native PostgreSQL 18.3 Windows service** (`postgresql-x64-18`), and Alembic migrations.
+- **Services Requiring Separate Phase Decisions (Do Not Auto-Select):**
+  - **Cache / Rate Limiting / Broker (`OQ-021`):** Managed cloud Redis, native Windows-compatible Redis fork (e.g., Memurai), or PostgreSQL-backed rate-limiting/locking for early dev (no Docker).
+  - **Background Job Processing (`OQ-001`):** Native Windows-compatible options include **Celery** (`--pool=solo` on Windows dev, standard worker on Linux host/PaaS), PostgreSQL-backed outbox/task worker (e.g., `SKIP LOCKED` relay), or **ARQ/Taskiq** if async-first. Note: **RQ** relies on POSIX `os.fork()` and is **incompatible with native Windows**.
+  - **Coding & SQL Evaluation Sandbox (`OQ-008`):** Untrusted code must **never** execute inside the FastAPI process. Non-Docker production isolation options to evaluate in Phase 5 include a **managed code-execution sandbox API** (e.g., hosted Judge0 / cloud sandbox service, subject to budget & DPA), a **dedicated hardened OS/VM worker** (e.g., Linux VM with restricted user, `systemd`/cgroups/AppArmor/Bubblewrap, no network, CPU/RAM/time caps), or **microVM/serverless isolated execution** outside the app host. Local dev fallback: manual/mentor review flow or clearly labeled dev-only disabled sandbox flag.
+- **PDF Generation Note:** `weasyprint` requires native Pango/Cairo/GDK-PixBuf OS libraries on Windows; evaluate native GTK runtime installation vs. pure-Python **`reportlab`** as a simpler Windows-native option during Phase 7.
 
 ---
 
-## 9. Deployment, Observability & Environment Separation
+## 9. Deployment, Observability & Environment Separation (Non-Docker)
 
-| Environment | Purpose | Data Policy |
+| Environment | Non-Docker Approach | Data Policy |
 |---|---|---|
-| **Local Dev** | Docker Compose (Postgres, Redis, API, Worker, Frontend, Mailpit) | Synthetic seed data only; no real student PII |
-| **Staging / UAT** | Cloud mirror of prod (Neon staging branch, S3 staging bucket, sandbox email) | Anonymized/test institutional data; automated E2E + security tests |
-| **Production** | Managed Neon PostgreSQL (PITR backups), S3-compatible private bucket, containerized API/Workers/Next.js, isolated Sandbox pool | Encrypted at rest + TLS 1.3; strict secret manager; real PII under DPDP governance |
+| **Local Dev (Windows 11 Native)** | Python 3.14.2 `.venv` + FastAPI, Next.js dev server, **native PostgreSQL 18.3 Windows service** (`postgresql-x64-18`), Alembic. Redis/worker/storage/email/AV/sandbox use deferred dev-safe adapters (`OQ-001`, `OQ-008`, `OQ-009`, `OQ-021`). | Synthetic seed data only; no real student PII |
+| **Staging / UAT** | Managed non-Docker application hosting (e.g., native Python/ASGI PaaS or Linux VM with `systemd` + reverse proxy) + managed PostgreSQL branch + staging storage/email adapters (vendors TBD) | Anonymized/test institutional data; automated E2E + security tests |
+| **Production** | Native Python/ASGI deployment (managed PaaS or hardened Linux VM w/ `systemd`, Gunicorn/Uvicorn, Nginx/Caddy) + Next.js hosting + **managed PostgreSQL** (e.g., Neon or equivalent w/ PITR) + managed/private object storage, email, AV, and isolated sandbox service (**no Docker/Compose required**; vendors pending `OQ-009`) | Encrypted at rest + TLS 1.3; strict secret manager; real PII under DPDP governance |
+
+**Non-Docker Production Deployment Approaches to Evaluate (`OQ-009`):**
+1. **Managed Application Hosting (PaaS):** Native Python buildpack/runtime hosting for FastAPI & workers + managed frontend hosting for Next.js + managed PostgreSQL/Redis/object storage (lowest ops burden; no Docker required).
+2. **Native Linux VM / Bare-Metal Hosting:** `systemd`-managed Python 3.14 venv processes (FastAPI/Uvicorn + worker) and Node.js Next.js behind Nginx/Caddy TLS reverse proxy, paired with managed PostgreSQL & object storage (full OS control for institutional/on-prem deployments).
+3. **Hybrid Enterprise / Institutional Deployment:** Dedicated managed PostgreSQL + S3-compatible storage with per-college isolation and native process deployment.
+
+*(No paid hosting vendor is selected or locked in during Phase 0.)*
 
 **Observability Stack:**
 - Structured JSON logs (`structlog`) with `request_id`, `tenant_id`, `user_id` (no PII/secrets/tokens).

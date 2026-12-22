@@ -1,7 +1,7 @@
 # CampusProof IQ — Database Architecture
 
 > **Phase:** 0 — Logical & Physical Relational Data Model Blueprint  
-> **DBMS:** PostgreSQL (Production target: **Neon PostgreSQL**; Local environment detected: **PostgreSQL 18.3**)  
+> **DBMS:** PostgreSQL (Local native Windows service detected: **PostgreSQL 18.3** `postgresql-x64-18`; Production target: managed PostgreSQL such as **Neon PostgreSQL** or equivalent, pending `OQ-009`/`OQ-016` — **no Docker**)  
 > **Migrations:** Alembic (versioned, forward/backward tested, zero destructive auto-sync)
 
 ---

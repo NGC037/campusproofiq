@@ -49,7 +49,7 @@
 - Every schema change goes through **Alembic** (`alembic revision --autogenerate`, manually inspected!).
 - Zero destructive migrations in production without **expand-and-contract** pattern (add nullable → backfill → enforce → remove old column in later release).
 - Every migration creating a tenant-owned table MUST include its **PostgreSQL RLS policy** and composite `(tenant_id, ...)` indexes in the same migration.
-- Test both `upgrade head` and `downgrade -1` in CI against a clean PostgreSQL container.
+- Test both `upgrade head` and `downgrade -1` in CI against a clean isolated PostgreSQL database (CI-provisioned native PostgreSQL service or dedicated test schema/database — no Docker required).
 - Never seed fake/mock institutional records into production migrations; keep dev/test seed scripts isolated under `scripts/seed/`.
 
 ---
@@ -67,7 +67,7 @@
 | Test Layer | Tooling | Mandatory Scope |
 |---|---|---|
 | **Unit Tests** | `pytest` / `Vitest` | Skill state machine invariants, eligibility deterministic evaluator, fairness suppression math, Consent Firewall rules, JD/resume parser edge cases, CSV validation |
-| **Integration Tests** | `pytest` + Testcontainers / Docker PG + Redis | Full API → DB → RLS → Outbox → Worker round-trips, Alembic upgrade/downgrade, S3/MinIO signed URLs, idempotent event replay |
+| **Integration Tests** | `pytest` + dedicated test PostgreSQL DB (+ configured cache/storage adapters) | Full API → DB → RLS → Outbox → Worker round-trips, Alembic upgrade/downgrade, signed URLs (local dev adapter or staging S3), idempotent event replay |
 | **Security & Tenant Isolation Tests** | Dedicated `tests/security_tenant/` suite | **100% of tenant endpoints** tested for cross-tenant read/write/export IDOR, role escalation, expired recruiter access, revoked token reuse, masked pre-acceptance contact, NDA leak prevention, SSRF & upload magic-byte rejection |
 | **AI Contract & Fallback Tests** | Mocked LLM provider adapters | Malformed JSON handling, prompt-injection delimiter checks, timeout graceful fallback, minor exclusion from predictive signals |
 | **End-to-End (E2E) Tests** | **Playwright** | Multi-role browser tests across Student, T&P Officer, Mentor, Recruiter, College Admin covering all core workflows (`WF-01`–`WF-16`) + responsive breakpoints (`360–1920px`) |
@@ -94,7 +94,7 @@ Every Pull Request must pass:
 
 - **Local (`dev`)** → **Staging (`uat`)** → **Production (`prod`)**. Never test against production DB or reuse prod API keys locally.
 - Feature flags for gradual rollout (e.g., `FEATURE_ED_ASSISTANT`, `FEATURE_EMAIL_PARSING`, `FEATURE_MARKETPLACE`).
-- Immutable Docker images built once, promoted from Staging → Production by digest/tag.
+- Versioned, reproducible release artifacts (locked Python dependencies + built Next.js output) promoted identically from Staging → Production via CI/CD (**non-Docker deployment per `DEC-022`**).
 - Written rollback runbook for every release (DB expand-and-contract guarantees safe app rollback).
 
 ---

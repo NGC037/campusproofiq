@@ -51,7 +51,7 @@
 
 - **Private-by-Default Buckets:** Zero public S3 URLs. All downloads use short-lived pre-signed URLs (e.g., 60–300 sec) issued *after* server-side authorization, consent check, and `resume_access_logs` / `audit_events` write.
 - **Upload Validation:** Verify actual file magic bytes (not just filename extension), enforce strict MIME allowlist (PDF, PNG/JPEG for certs, CSV/XLSX for bulk import), enforce size limits, strip dangerous metadata, store under random UUID object keys (never user-supplied paths).
-- **Malware Scanning:** Hook ClamAV / cloud scanning pipeline before moving uploads from quarantine prefix to active evidence storage (required before production launch; flagged in `INTEGRATION_REGISTER.md`).
+- **Malware Scanning:** Integrate a non-Docker malware-scanning pipeline (native OS AV daemon, cloud AV API, or storage-integrated scanner — pending `OQ-024`) before moving uploads from quarantine prefix to active evidence storage (required before production launch; production security must not be weakened).
 - **CSV / Excel Injection Safety:** Prefix formula-triggering cells (`=`, `+`, `-`, `@`) on exports; validate imports strictly without executing macros.
 - **Path Traversal & Zip Bombs:** Reject nested archives exceeding size/file-count limits.
 
@@ -87,7 +87,7 @@
 - **No AI-Code Detection Penalties:** Explicitly banned from using AI-generated-code detection scores to penalize, reject, or flag students for misconduct.
 - **No Unexplained Scores / Labels:** No universal employability score; no bare "Rejected"; no unapproved predictive risk labels exposed to students or recruiters.
 - **Fairness Diagnostics:** Restricted `student_demographics` table used exclusively for authorized aggregate diagnostics (4/5ths impact ratio benchmark + group rates). Small cohorts suppressed (`n < threshold`, configurable). Alerts trigger human investigation—never automated adjustments.
-- **Coding Sandbox Hardening:** Unprivileged non-root container, `--network none`, read-only rootfs, tmpfs limit, CPU/RAM/PID/timeout caps, output truncation.
+- **Coding Sandbox Hardening:** Isolated non-Docker execution environment (`DEC-022`, runtime pending `OQ-008`) with zero network/host access, unprivileged execution identity, restricted filesystem, CPU/RAM/PID/timeout caps, and output truncation. Never execute untrusted code inside the FastAPI process.
 
 ---
 
@@ -104,6 +104,6 @@
 
 - **RPO / RTO Targets (Commercial SaaS Baseline — Confirm `OQ-011`):**
   - Target RPO: ≤ 15 minutes (Neon PITR / WAL archiving).
-  - Target RTO: ≤ 4 hours (automated containerized redeploy + verified restore runbook).
+  - Target RTO: ≤ 4 hours (automated native/managed-host redeploy + verified restore runbook).
 - **Restore Drills:** Quarterly test restores to isolated staging environment with integrity verification (including audit hash chain check).
 - **Incident Response Playbook:** Detect (metrics/alerts) → Triage (`SEV-1`–`SEV-4`) → Contain (revoke compromised keys/company/sessions) → Eradicate → Notify (DPDP / affected tenants) → Recover → Post-Incident Review (`security_incidents`).
