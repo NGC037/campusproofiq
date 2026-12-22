@@ -13,8 +13,9 @@ AppEnvironment = Literal["development", "test", "staging", "production"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogFormat = Literal["json", "text"]
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_DEFAULT_ENV_FILE = _REPO_ROOT / ".env"
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = _BACKEND_ROOT.parent
+_DEFAULT_ENV_FILES = (_REPO_ROOT / ".env", _BACKEND_ROOT / ".env")
 
 
 class Settings(BaseSettings):
@@ -25,7 +26,7 @@ class Settings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(
-        env_file=_DEFAULT_ENV_FILE,
+        env_file=_DEFAULT_ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
