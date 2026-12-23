@@ -41,19 +41,71 @@ class AppError(Exception):
         code: str = "APPLICATION_ERROR",
         status_code: int = status.HTTP_400_BAD_REQUEST,
         details: Any | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.code = code
         self.status_code = status_code
         self.details = details
+        self.headers = headers
+
+
+class UnauthorizedError(AppError):
+    def __init__(
+        self,
+        message: str = "Authentication required.",
+        *,
+        code: str = "UNAUTHORIZED",
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+class ForbiddenError(AppError):
+    def __init__(
+        self,
+        message: str = "You do not have permission to perform this action.",
+        *,
+        code: str = "FORBIDDEN",
+    ) -> None:
+        super().__init__(
+            message,
+            code=code,
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+class RateLimitedError(AppError):
+    def __init__(
+        self,
+        retry_after_seconds: int,
+        message: str = "Too many requests. Please try again later.",
+    ) -> None:
+        safe_retry = max(int(retry_after_seconds), 1)
+        super().__init__(
+            message,
+            code="RATE_LIMITED",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(safe_retry)},
+        )
 
 
 class BadRequestError(AppError):
-    def __init__(self, message: str = "Invalid request.", *, details: Any | None = None) -> None:
+    def __init__(
+        self,
+        message: str = "Invalid request.",
+        *,
+        code: str = "BAD_REQUEST",
+        details: Any | None = None,
+    ) -> None:
         super().__init__(
             message,
-            code="BAD_REQUEST",
+            code=code,
             status_code=status.HTTP_400_BAD_REQUEST,
             details=details,
         )
@@ -91,6 +143,7 @@ def _error_response(
     code: str,
     message: str,
     details: Any | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body = ErrorEnvelope(
         error=ErrorBody(
@@ -100,7 +153,7 @@ def _error_response(
             request_id=request_id_var.get(),
         )
     )
-    return JSONResponse(status_code=status_code, content=body.model_dump())
+    return JSONResponse(status_code=status_code, content=body.model_dump(), headers=headers)
 
 
 def _http_status_code_label(status_code: int) -> str:
@@ -132,6 +185,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             code=exc.code,
             message=exc.message,
             details=exc.details,
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

@@ -1,6 +1,12 @@
 """Database ORM models package."""
 
 from app.db.models.audit import AuditChainHead, AuditEvent
+from app.db.models.auth import (
+    ActivationToken,
+    PasswordResetToken,
+    RateLimitBucket,
+    UserSession,
+)
 from app.db.models.enums import (
     AccountStatus,
     AvailabilityStatus,
@@ -26,6 +32,7 @@ from app.db.models.students import StudentProfile
 
 __all__ = [
     "AccountStatus",
+    "ActivationToken",
     "AuditChainHead",
     "AuditEvent",
     "AvailabilityStatus",
@@ -37,7 +44,9 @@ __all__ = [
     "MembershipStatus",
     "OutboxEvent",
     "OutboxStatus",
+    "PasswordResetToken",
     "PlacementStatus",
+    "RateLimitBucket",
     "RoleAssignment",
     "RoleCode",
     "RoleDefinition",
@@ -47,4 +56,5 @@ __all__ = [
     "University",
     "UniversityStatus",
     "User",
+    "UserSession",
 ]

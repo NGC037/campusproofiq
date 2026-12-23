@@ -54,15 +54,49 @@ class Settings(BaseSettings):
     db_echo: bool = False
     db_readiness_timeout_seconds: float = Field(default=3.0, gt=0.1, le=30.0)
 
-    @field_validator("cors_allowed_origins", mode="before")
+    # Authentication & Session Lifetimes (opaque hashed tokens; no MFA)
+    access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_token_ttl_days: int = Field(default=14, ge=1, le=90)
+    activation_token_ttl_hours: int = Field(default=48, ge=1, le=168)
+    password_reset_token_ttl_minutes: int = Field(default=30, ge=5, le=120)
+    auth_cookie_secure: bool = True
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    auth_refresh_cookie_name: str = Field(default="cpq_refresh", min_length=1, max_length=64)
+
+    # Argon2id Password Hashing Parameters
+    argon2_time_cost: int = Field(default=3, ge=1, le=10)
+    argon2_memory_cost_kib: int = Field(default=65536, ge=8192, le=524288)
+    argon2_parallelism: int = Field(default=4, ge=1, le=16)
+
+    # Password Policy
+    password_min_length: int = Field(default=10, ge=8, le=128)
+    password_max_length: int = Field(default=128, ge=32, le=256)
+
+    # PostgreSQL-Backed Rate Limiting (DEC-026 — no Redis)
+    rate_limit_enabled: bool = True
+    rate_limit_login_max: int = Field(default=10, ge=1, le=1000)
+    rate_limit_login_window_seconds: int = Field(default=300, ge=10, le=86400)
+    rate_limit_activate_max: int = Field(default=10, ge=1, le=1000)
+    rate_limit_activate_window_seconds: int = Field(default=900, ge=10, le=86400)
+    rate_limit_forgot_max: int = Field(default=5, ge=1, le=1000)
+    rate_limit_forgot_window_seconds: int = Field(default=900, ge=10, le=86400)
+    rate_limit_reset_max: int = Field(default=10, ge=1, le=1000)
+    rate_limit_reset_window_seconds: int = Field(default=900, ge=10, le=86400)
+    rate_limit_refresh_max: int = Field(default=30, ge=1, le=2000)
+    rate_limit_refresh_window_seconds: int = Field(default=300, ge=10, le=86400)
+
+    # Proxy Trust (only trust X-Forwarded-For when immediate peer is trusted)
+    trust_proxy_headers: bool = False
+    trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("cors_allowed_origins", "trusted_proxy_ips", mode="before")
     @classmethod
-    def _parse_cors_origins(cls, value: object) -> list[str]:
+    def _parse_comma_list(cls, value: object) -> list[str]:
         if isinstance(value, str):
-            origins = [origin.strip() for origin in value.split(",") if origin.strip()]
-            return origins
+            return [item.strip() for item in value.split(",") if item.strip()]
         if isinstance(value, list):
-            return [str(origin).strip() for origin in value if str(origin).strip()]
-        raise ValueError("CORS_ALLOWED_ORIGINS must be a comma-separated string or list.")
+            return [str(item).strip() for item in value if str(item).strip()]
+        raise ValueError("Value must be a comma-separated string or list.")
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -110,6 +144,14 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"Wildcard CORS origin '*' is not permitted in '{self.app_env}' environment."
                 )
+            if not self.auth_cookie_secure:
+                raise ValueError(
+                    f"AUTH_COOKIE_SECURE must be true in '{self.app_env}' environment."
+                )
+        if self.auth_cookie_samesite == "none" and not self.auth_cookie_secure:
+            raise ValueError("AUTH_COOKIE_SECURE must be true when SameSite='none'.")
+        if self.password_min_length > self.password_max_length:
+            raise ValueError("PASSWORD_MIN_LENGTH cannot exceed PASSWORD_MAX_LENGTH.")
         return self
 
     @property

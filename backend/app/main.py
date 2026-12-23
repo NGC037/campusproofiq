@@ -17,6 +17,9 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_var
 from app.db.session import DatabaseManager
+from app.services.auth_service import AuthService
+from app.services.email_delivery import EmailDeliveryProvider, SandboxEmailDeliveryProvider
+from app.services.password_service import PasswordService
 
 logger = logging.getLogger(__name__)
 
@@ -30,19 +33,33 @@ def _resolve_request_id(incoming: str | None) -> str:
     return uuid4().hex
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    email_provider: EmailDeliveryProvider | None = None,
+) -> FastAPI:
     """Build and configure a FastAPI application instance."""
     resolved_settings = settings or get_settings()
     configure_logging(
         log_level=resolved_settings.log_level,
         log_format=resolved_settings.log_format,
     )
+    resolved_email_provider: EmailDeliveryProvider = (
+        email_provider
+        if email_provider is not None
+        else SandboxEmailDeliveryProvider(app_env=resolved_settings.app_env)
+    )
+    password_service = PasswordService(resolved_settings)
+    auth_service = AuthService(resolved_settings, password_service, resolved_email_provider)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         db_manager = DatabaseManager(resolved_settings)
         application.state.settings = resolved_settings
         application.state.db_manager = db_manager
+        application.state.password_service = password_service
+        application.state.email_provider = resolved_email_provider
+        application.state.auth_service = auth_service
         logger.info(
             "application_starting",
             extra={
