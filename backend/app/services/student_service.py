@@ -26,7 +26,7 @@ from app.db.models.student_domain import (
     StudentSkill,
 )
 from app.db.models.students import StudentProfile
-from app.db.tenant_context import set_tenant_context, set_user_context
+from app.db.tenant_context import set_department_context, set_tenant_context, set_user_context
 from app.schemas.student import (
     StudentAcademicRecordCreateRequest,
     StudentAcademicRecordUpdateRequest,
@@ -296,6 +296,26 @@ class StudentService:
                     principal, tenant_id, prof.department_id
                 )
                 if permitted:
+                    department_grant = next(
+                        (
+                            grant
+                            for grant in principal.grants
+                            if grant.membership_active
+                            and grant.tenant_id == tenant_id
+                            and grant.scope_type == RoleScopeType.DEPARTMENT
+                            and grant.department_id == prof.department_id
+                            and grant.role_code
+                            in {RoleCode.DEPARTMENT_COORDINATOR, RoleCode.MENTOR}
+                        ),
+                        None,
+                    )
+                    if department_grant is not None and prof.department_id is not None:
+                        await set_department_context(
+                            session,
+                            tenant_id=tenant_id,
+                            department_id=prof.department_id,
+                            actor_user_id=principal.user_id,
+                        )
                     return StudentAccessContext(profile=prof, is_owner=False)
                 raise ForbiddenError("Department scope does not permit viewing this student.")
 

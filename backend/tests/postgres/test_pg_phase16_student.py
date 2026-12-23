@@ -36,7 +36,11 @@ from app.db.models import (
     User,
 )
 from app.db.session import get_db_session
-from app.db.tenant_context import set_platform_context, set_tenant_context
+from app.db.tenant_context import (
+    set_department_context,
+    set_platform_context,
+    set_tenant_context,
+)
 from app.main import create_app
 from app.services.audit_service import verify_audit_chain
 from app.services.auth_service import AuthService
@@ -412,6 +416,10 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                     col_b = College(code=f"CB-{tag}", slug=f"cb-{tag}", name="College B")
                     session.add_all([col_a, col_b])
                     await session.flush()
+                    dept_a = Department(tenant_id=col_a.id, name="Department A", code="DA")
+                    dept_b = Department(tenant_id=col_a.id, name="Department B", code="DB")
+                    session.add_all([dept_a, dept_b])
+                    await session.flush()
 
                     # College A student + T&P officer
                     stu_a_user = await _seed_user_with_role(
@@ -428,6 +436,34 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                         user_id=stu_a_user.id,
                         student_type=StudentType.COLLEGE_CONNECTED.value,
                         tenant_id=col_a.id,
+                        department_id=dept_a.id,
+                    )
+                    stu_b_user = await _seed_user_with_role(
+                        session,
+                        pw_svc,
+                        email=f"stub-{tag}@example.edu",
+                        full_name="Student B",
+                        password="Password!2026",
+                        role_code=RoleCode.STUDENT,
+                        scope_type=RoleScopeType.TENANT,
+                        tenant_id=col_a.id,
+                    )
+                    stu_b_prof = StudentProfile(
+                        user_id=stu_b_user.id,
+                        student_type=StudentType.COLLEGE_CONNECTED.value,
+                        tenant_id=col_a.id,
+                        department_id=dept_b.id,
+                    )
+                    mentor = await _seed_user_with_role(
+                        session,
+                        pw_svc,
+                        email=f"mentor-{tag}@example.edu",
+                        full_name="Department A Mentor",
+                        password="Password!2026",
+                        role_code=RoleCode.MENTOR,
+                        scope_type=RoleScopeType.DEPARTMENT,
+                        tenant_id=col_a.id,
+                        department_id=dept_a.id,
                     )
                     tpo_a = await _seed_user_with_role(
                         session,
@@ -492,7 +528,24 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                         scope_type=RoleScopeType.COMPANY,
                         company_ref_id=uuid4(),
                     )
-                    session.add_all([stu_a_prof, ind_prof, minor_prof])
+                    session.add_all([stu_a_prof, stu_b_prof, ind_prof, minor_prof])
+                    await session.flush()
+                    session.add_all(
+                        [
+                            StudentAcademicRecord(
+                                student_profile_id=stu_a_prof.id,
+                                tenant_id=col_a.id,
+                                qualification="A",
+                                institution_name="College A",
+                            ),
+                            StudentAcademicRecord(
+                                student_profile_id=stu_b_prof.id,
+                                tenant_id=col_a.id,
+                                qualification="B",
+                                institution_name="College A",
+                            ),
+                        ]
+                    )
                     await session.flush()
 
                     _, stu_a_tok = await auth_svc.login(
@@ -500,6 +553,9 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                     )
                     _, tpo_a_tok = await auth_svc.login(
                         session, email=tpo_a.email, password="Password!2026"
+                    )
+                    _, mentor_tok = await auth_svc.login(
+                        session, email=mentor.email, password="Password!2026"
                     )
                     _, adm_b_tok = await auth_svc.login(
                         session, email=adm_b.email, password="Password!2026"
@@ -517,6 +573,7 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                     ind_hdr = {"Authorization": f"Bearer {ind_tok.access_token}"}
                     minor_hdr = {"Authorization": f"Bearer {minor_tok.access_token}"}
                     tpo_a_hdr = {"Authorization": f"Bearer {tpo_a_tok.access_token}"}
+                    mentor_hdr = {"Authorization": f"Bearer {mentor_tok.access_token}"}
                     adm_b_hdr = {"Authorization": f"Bearer {adm_b_tok.access_token}"}
                     stu_a_hdr = {"Authorization": f"Bearer {stu_a_tok.access_token}"}
                     rec_hdr = {"Authorization": f"Bearer {rec_tok.access_token}"}
@@ -589,6 +646,18 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                                     headers=tpo_a_hdr,
                                 )
                             ).status_code == 200
+                            assert (
+                                await client.get(
+                                    f"/api/v1/students/{stu_a_prof.id}/profile",
+                                    headers=mentor_hdr,
+                                )
+                            ).status_code == 200
+                            assert (
+                                await client.get(
+                                    f"/api/v1/students/{stu_b_prof.id}/profile",
+                                    headers=mentor_hdr,
+                                )
+                            ).status_code == 403
                             # TPO A CANNOT read independent student
                             assert (
                                 await client.get(
@@ -618,12 +687,45 @@ def test_pg_student_rls_independent_isolation_consent_and_cross_tenant_denial() 
                                 )
                             ).status_code == 403
 
-                            # 4. Direct PG RLS: College A tenant context cannot see independent rows
+                            # 4. Direct PG RLS: Department A cannot see Department B student rows.
                             await set_tenant_context(session, col_a.id)
+                            await set_department_context(
+                                session,
+                                tenant_id=col_a.id,
+                                department_id=dept_a.id,
+                                actor_user_id=mentor.id,
+                            )
+                            visible_profiles = list(
+                                (
+                                    await session.execute(
+                                        select(StudentProfile).where(
+                                            StudentProfile.id.in_(
+                                                [stu_a_prof.id, stu_b_prof.id]
+                                            )
+                                        )
+                                    )
+                                ).scalars()
+                            )
+                            assert [row.id for row in visible_profiles] == [stu_a_prof.id]
                             seen_acad = list(
                                 (await session.execute(select(StudentAcademicRecord))).scalars()
                             )
-                            assert all(r.tenant_id == col_a.id for r in seen_acad)
+                            assert [row.student_profile_id for row in seen_acad] == [stu_a_prof.id]
+                            sp_dept_write = await session.begin_nested()
+                            session.add(
+                                StudentAcademicRecord(
+                                    student_profile_id=stu_b_prof.id,
+                                    tenant_id=col_a.id,
+                                    qualification="Unauthorized",
+                                    institution_name="College A",
+                                )
+                            )
+                            with pytest.raises(
+                                DBAPIError,
+                                match="row-level security|tenant does not match student profile",
+                            ):
+                                await session.flush()
+                            await sp_dept_write.rollback()
 
                             # 5. Append-only trigger rejects consent UPDATE/DELETE
                             await set_platform_context(session)

@@ -18,7 +18,6 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
-    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -88,7 +87,11 @@ class StudentCareerPreferences(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Student career targets, employment preferences, and availability."""
 
     __tablename__ = "student_career_preferences"
-    __table_args__ = (UniqueConstraint("student_profile_id", name="uq_student_career_profile"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "student_profile_id", name="uq_student_career_preferences_student_profile_id"
+        ),
+    )
 
     student_profile_id: Mapped[UUID] = mapped_column(
         ForeignKey("student_profiles.id", ondelete="CASCADE"), nullable=False
@@ -212,7 +215,7 @@ class StudentPortfolioRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class StudentConsent(UUIDPrimaryKeyMixin, Base):
+class StudentConsent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Append-only consent grant/withdrawal history for DPDP governance."""
 
     __tablename__ = "student_consents"
@@ -238,9 +241,6 @@ class StudentConsent(UUIDPrimaryKeyMixin, Base):
     )
     policy_version: Mapped[str] = mapped_column(String(64), nullable=False)
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="student")
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("now()")
-    )
 
 
 class StudentProfessionalLink(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -259,7 +259,7 @@ class StudentProfessionalLink(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     url: Mapped[str] = mapped_column(String(2048), nullable=False)
 
 
-class StudentSectionCompletion(UUIDPrimaryKeyMixin, Base):
+class StudentSectionCompletion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Persisted per-section completeness snapshot computed from profile data."""
 
     __tablename__ = "student_section_completions"
@@ -276,8 +276,7 @@ class StudentSectionCompletion(UUIDPrimaryKeyMixin, Base):
     section_key: Mapped[str] = mapped_column(String(64), nullable=False)
     completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     missing_fields: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    config_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="platform")
-    config_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    config_scope: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="platform", server_default="platform"
     )
+    config_version: Mapped[int | None] = mapped_column(Integer, nullable=True)

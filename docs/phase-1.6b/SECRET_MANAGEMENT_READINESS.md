@@ -1,0 +1,5 @@
+# Secret-management readiness
+
+The backend loads settings from process environment and the local `.env` file through Pydantic settings. `DATABASE_URL` and delivery encryption key are secret-typed settings and are never emitted by this report. Outbox delivery secrets are AES-256-GCM encrypted with authenticated event/user/purpose binding; key injection is environment based. Structured logging uses redaction helpers. Governance rejects sensitive integration values in ordinary configuration and directs them to approved secret-management configuration. No paid provider is selected and no raw secret is added to versioned configuration.
+
+No provider-neutral secret-reference resolver is added: current integration configuration has no approved provider/reference contract to resolve. A future interface should return a secret only at runtime, expose opaque references in governance APIs, redact errors/logs, and define rotation/cache/availability behavior before provider selection. Verify deployment environment injection and key rotation operationally; repository tests cannot establish those production controls.

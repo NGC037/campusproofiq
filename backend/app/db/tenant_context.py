@@ -22,7 +22,8 @@ async def set_tenant_context(session: AsyncSession, tenant_id: UUID) -> None:
             "set_config('app.scope', 'tenant', true), "
             "set_config('app.tenant_id', :tenant_id, true), "
             "set_config('app.university_id', '', true), "
-            "set_config('app.user_id', '', true)"
+            "set_config('app.user_id', '', true), "
+            "set_config('app.department_id', '', true)"
         ),
         {"tenant_id": str(tenant_id)},
     )
@@ -38,7 +39,8 @@ async def set_university_context(
             "set_config('app.scope', 'university', true), "
             "set_config('app.university_id', :university_id, true), "
             "set_config('app.tenant_id', '', true), "
-            "set_config('app.user_id', :user_id, true)"
+            "set_config('app.user_id', :user_id, true), "
+            "set_config('app.department_id', '', true)"
         ),
         {"university_id": str(university_id), "user_id": str(actor_user_id)},
     )
@@ -51,19 +53,43 @@ async def set_user_context(
     tenant_id: UUID | None = None,
 ) -> None:
     """Set transaction-local user self-scope (optionally paired with tenant)."""
-    scope = "tenant" if tenant_id is not None else "self"
     await session.execute(
         text(
             "SELECT "
-            "set_config('app.scope', :scope, true), "
+            "set_config('app.scope', 'self', true), "
             "set_config('app.tenant_id', :tenant_id, true), "
+            "set_config('app.university_id', '', true), "
+            "set_config('app.user_id', :user_id, true), "
+            "set_config('app.department_id', '', true)"
+        ),
+        {
+            "tenant_id": str(tenant_id) if tenant_id is not None else "",
+            "user_id": str(user_id),
+        },
+    )
+
+
+async def set_department_context(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    department_id: UUID,
+    actor_user_id: UUID,
+) -> None:
+    """Bind a server-authorized department grant for the current transaction."""
+    await session.execute(
+        text(
+            "SELECT "
+            "set_config('app.scope', 'department', true), "
+            "set_config('app.tenant_id', :tenant_id, true), "
+            "set_config('app.department_id', :department_id, true), "
             "set_config('app.university_id', '', true), "
             "set_config('app.user_id', :user_id, true)"
         ),
         {
-            "scope": scope,
-            "tenant_id": str(tenant_id) if tenant_id is not None else "",
-            "user_id": str(user_id),
+            "tenant_id": str(tenant_id),
+            "department_id": str(department_id),
+            "user_id": str(actor_user_id),
         },
     )
 
@@ -80,7 +106,8 @@ async def set_platform_context(
             "set_config('app.scope', 'platform', true), "
             "set_config('app.tenant_id', '', true), "
             "set_config('app.university_id', '', true), "
-            "set_config('app.user_id', :user_id, true)"
+            "set_config('app.user_id', :user_id, true), "
+            "set_config('app.department_id', '', true)"
         ),
         {"user_id": str(actor_user_id) if actor_user_id is not None else ""},
     )
@@ -94,6 +121,7 @@ async def clear_rls_context(session: AsyncSession) -> None:
             "set_config('app.scope', '', true), "
             "set_config('app.tenant_id', '', true), "
             "set_config('app.university_id', '', true), "
-            "set_config('app.user_id', '', true)"
+            "set_config('app.user_id', '', true), "
+            "set_config('app.department_id', '', true)"
         )
     )
