@@ -37,48 +37,11 @@ Rollback one logical revision (test on disposable DB before production!):
 
 ---
 
-## 3. Recommended Production / Staging Role Separation SQL (Execute as DBA / Superuser)
+## 3. DBA Role Separation and Disposable Test Database
 
-The local development role `campusproof_app` currently has `NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`, **but owns the `campusproofiq` database**. For strict production role separation (and creating a disposable `campusproofiq_test` DB), a DBA/superuser should run SQL equivalent to the following (replace placeholders locally — **never commit passwords**):
+Do not use the historical sample for role provisioning: broad `REASSIGN OWNED` and incomplete table grants are not a safe ownership migration plan. The reviewed staged package is under [`backend/scripts/postgres`](../../backend/scripts/postgres/): `provision_campusproofiq_test.sql` creates only new isolated roles and the disposable test database; after applying migrations as the migration owner, `grant_campusproof_runtime.sql` applies explicit table/function grants. `seed_campusproofiq_test_rls.sql` seeds fixed RLS fixtures. The reset script drops only the database with the expected name and owner.
 
-```sql
--- 1. Create dedicated schema/migration owner role
-CREATE ROLE campusproof_migrator LOGIN PASSWORD '<STRONG_MIGRATOR_PASSWORD>'
-    NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-
--- 2. Transfer ownership of database and public schema to migrator
-ALTER DATABASE campusproofiq OWNER TO campusproof_migrator;
-ALTER SCHEMA public OWNER TO campusproof_migrator;
-
--- 3. (If tables already exist) Reassign object ownership to migrator
-REASSIGN OWNED BY campusproof_app TO campusproof_migrator;
-
--- 4. Lock down runtime role (campusproof_app) privileges
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-REVOKE CREATE ON SCHEMA public FROM campusproof_app;
-GRANT USAGE ON SCHEMA public TO campusproof_app;
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON
-    universities, colleges, departments, users,
-    institutional_memberships, role_assignments,
-    student_profiles, audit_chain_heads, outbox_events
-TO campusproof_app;
-
-GRANT SELECT ON roles TO campusproof_app;
-
--- Append-only: INSERT + SELECT ONLY on audit_events!
-REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM campusproof_app;
-GRANT SELECT, INSERT ON audit_events TO campusproof_app;
-
--- Helper functions execution
-GRANT EXECUTE ON FUNCTION app_current_tenant_id(), app_current_user_id(), app_is_platform_scope()
-TO campusproof_app;
-
--- 5. Optional disposable test database for CI / committed concurrency tests
-CREATE DATABASE campusproofiq_test OWNER campusproof_migrator;
-```
-
-After separating roles, run `alembic upgrade head` using **`campusproof_migrator`**, and run the FastAPI application using **`campusproof_app`**.
+The scripts do not change `campusproofiq`, `campusproof_app`, existing passwords, or existing ownership. A DBA must provision login credentials out-of-band, apply migrations using `campusproof_migrator`, then configure runtime/test URLs without committing them. Existing production ownership transfer requires a separate object inventory and approved cutover plan.
 
 ---
 

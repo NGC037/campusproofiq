@@ -16,3 +16,5 @@
 The inspected current login lacks cluster `CREATEDB` and role-management privileges. Do not use it to provision roles or change ownership. A DBA must first inventory dependencies, provision roles and credentials outside source control, transfer object ownership under a reviewed maintenance plan, grant runtime DML, verify migration execution as migrator and application operation as runtime, then rotate the app deployment to the new role. Keep `campusproof_app` available for development until the cutover is separately validated. Do not run `ALTER ... OWNER` across the shared development database as part of this phase.
 
 No database ownership, passwords, or roles were changed in this phase.
+
+The exact test-only provisioning and grant sequence is in [`DBA_EXECUTION_RUNBOOK.md`](DBA_EXECUTION_RUNBOOK.md), with SQL under `backend/scripts/postgres/`. It deliberately leaves current development ownership untouched. A future development/production ownership cutover still needs a separately reviewed migration plan.

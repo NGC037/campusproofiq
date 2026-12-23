@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import get_settings
 from app.db.tenant_context import (
     set_department_context,
-    set_platform_context,
+    set_tenant_context,
     set_user_context,
 )
 from app.services.audit_service import append_audit_event, verify_audit_chain
@@ -24,9 +24,16 @@ pytestmark = pytest.mark.postgres
 
 def test_pg_transaction_local_rls_context_is_cleared_at_commit() -> None:
     async def body() -> None:
-        engine = create_async_engine(get_settings().get_database_url(), pool_size=1)
+        test_url = os.getenv("CAMPUSPROOFIQ_TEST_DATABASE_URL")
+        db_url = test_url or get_settings().get_database_url()
+        if test_url and make_url(test_url).database != "campusproofiq_test":
+            pytest.fail("Context-reset test refuses any test URL except campusproofiq_test.")
+        engine = create_async_engine(db_url, pool_size=1)
         async with engine.connect() as connection:
             session = AsyncSession(bind=connection)
+            if test_url:
+                current_user = await session.scalar(text("SELECT current_user"))
+                assert current_user == "campusproof_test_runtime"
             await set_user_context(session, uuid4(), tenant_id=uuid4())
             self_scope = await session.scalar(
                 text("SELECT current_setting('app.scope', true)")
@@ -50,6 +57,15 @@ def test_pg_transaction_local_rls_context_is_cleared_at_commit() -> None:
             assert cleared == ""
             assert department == ""
             await session.close()
+            async with engine.connect() as pooled_connection:
+                pooled_scope = await pooled_connection.scalar(
+                    text("SELECT COALESCE(current_setting('app.scope', true), '')")
+                )
+                pooled_department = await pooled_connection.scalar(
+                    text("SELECT COALESCE(current_setting('app.department_id', true), '')")
+                )
+                assert pooled_scope == ""
+                assert pooled_department == ""
         await engine.dispose()
 
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
@@ -59,10 +75,14 @@ def test_pg_transaction_local_rls_context_is_cleared_at_commit() -> None:
 def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events() -> None:
     """Use two independent connections; never run against the development DB."""
     raw_url = os.getenv("CAMPUSPROOFIQ_TEST_DATABASE_URL")
+    tenant_raw = os.getenv("CAMPUSPROOFIQ_TEST_TENANT_ID")
     if not raw_url:
         pytest.skip("Set CAMPUSPROOFIQ_TEST_DATABASE_URL to the disposable test DB.")
+    if not tenant_raw:
+        pytest.skip("Set CAMPUSPROOFIQ_TEST_TENANT_ID to the seeded test tenant UUID.")
     if make_url(raw_url).database != "campusproofiq_test":
         pytest.fail("Concurrency test refuses any database except campusproofiq_test.")
+    tenant_id = UUID(tenant_raw)
 
     async def body() -> None:
         engine = create_async_engine(raw_url, pool_size=2, max_overflow=0)
@@ -73,7 +93,9 @@ def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events()
         async def append(index: int) -> None:
             async with factory() as session:
                 await start.wait()
-                await set_platform_context(session)
+                if await session.scalar(text("SELECT current_user")) != "campusproof_test_runtime":
+                    pytest.fail("Concurrency test must use campusproof_test_runtime.")
+                await set_tenant_context(session, tenant_id)
                 await append_audit_event(
                     session,
                     action="phase16b.concurrent_test",
@@ -88,7 +110,9 @@ def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events()
             start.set()
             await asyncio.gather(*tasks)
             async with factory() as session:
-                await set_platform_context(session)
+                if await session.scalar(text("SELECT current_user")) != "campusproof_test_runtime":
+                    pytest.fail("Audit verification must use campusproof_test_runtime.")
+                await set_tenant_context(session, tenant_id)
                 count = await session.scalar(
                     text(
                         "SELECT count(*) FROM audit_events "
@@ -97,7 +121,7 @@ def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events()
                     {"run_id": run_id},
                 )
                 assert count == 2
-                result = await verify_audit_chain(session, tenant_id=None)
+                result = await verify_audit_chain(session, tenant_id=tenant_id)
                 assert result.valid
         finally:
             await engine.dispose()
