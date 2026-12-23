@@ -16,6 +16,9 @@ dependencies = [
     "psycopg[binary]>=3.2,<4.0",
     "alembic>=1.14,<2.0",
     "argon2-cffi>=23.1,<26.0",
+    "cryptography>=44.0,<52.0",
+    "openpyxl>=3.1,<4.0",
+    "python-multipart>=0.0.18,<1.0",
 ]
 
 [project.optional-dependencies]
@@ -70,7 +73,7 @@ check_untyped_defs = true
 exclude = ["migrations/versions"]
 
 [[tool.mypy.overrides]]
-module = ["alembic.*"]
+module = ["alembic.*", "openpyxl.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

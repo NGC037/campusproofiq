@@ -89,6 +89,24 @@ class Settings(BaseSettings):
     trust_proxy_headers: bool = False
     trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # Authenticated encryption key for short-lived outbox delivery secrets (AES-256-GCM)
+    # Must be a base64-encoded 32-byte key supplied via runtime env. NEVER commit keys.
+    delivery_encryption_key: SecretStr | None = None
+    delivery_encryption_key_version: str = Field(default="v1", min_length=1, max_length=32)
+
+    # Bulk institutional import safety limits
+    import_max_file_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    import_max_rows: int = Field(default=2000, ge=1, le=20000)
+    import_max_uncompressed_bytes: int = Field(
+        default=25 * 1024 * 1024, ge=1024 * 1024, le=200 * 1024 * 1024
+    )
+    import_preview_ttl_hours: int = Field(default=24, ge=1, le=168)
+
+    # Outbox relay defaults (standalone CLI worker, NOT auto-started in FastAPI)
+    outbox_batch_size: int = Field(default=25, ge=1, le=200)
+    outbox_poll_interval_seconds: float = Field(default=2.0, gt=0.1, le=300.0)
+    outbox_stale_after_seconds: int = Field(default=300, ge=30, le=86400)
+
     @field_validator("cors_allowed_origins", "trusted_proxy_ips", mode="before")
     @classmethod
     def _parse_comma_list(cls, value: object) -> list[str]:
@@ -112,12 +130,31 @@ class Settings(BaseSettings):
             return value.lower()
         return value
 
-    @field_validator("database_url", mode="before")
+    @field_validator("database_url", "delivery_encryption_key", mode="before")
     @classmethod
-    def _empty_database_url_to_none(cls, value: object) -> object:
+    def _empty_secret_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("delivery_encryption_key")
+    @classmethod
+    def _validate_delivery_encryption_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        import base64
+        import binascii
+
+        raw = value.get_secret_value().strip()
+        try:
+            decoded = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("DELIVERY_ENCRYPTION_KEY must be valid base64.") from exc
+        if len(decoded) != 32:
+            raise ValueError(
+                "DELIVERY_ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)."
+            )
+        return SecretStr(raw)
 
     @field_validator("database_url")
     @classmethod

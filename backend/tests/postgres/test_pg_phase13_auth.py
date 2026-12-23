@@ -232,9 +232,14 @@ def test_pg_full_auth_lifecycle_via_http_api() -> None:
                             assert r_old_me.status_code == 401
 
                             # 8. Refresh-token reuse revokes entire family!
+                            client.cookies.clear()
                             r_reuse = await client.post(
                                 "/api/v1/auth/refresh",
-                                cookies={settings.auth_refresh_cookie_name: old_refresh},
+                                headers={
+                                    "Cookie": (
+                                        f"{settings.auth_refresh_cookie_name}={old_refresh}"
+                                    )
+                                },
                             )
                             assert r_reuse.status_code == 401
                             r_after_reuse = await client.get(
