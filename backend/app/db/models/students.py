@@ -109,3 +109,13 @@ class StudentProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=False,
         server_default="false",
     )
+    display_name: Mapped[str | None] = mapped_column(String(120))
+    legal_name: Mapped[str | None] = mapped_column(String(255))
+    profile_photo_ref: Mapped[str | None] = mapped_column(String(512))
+    city: Mapped[str | None] = mapped_column(String(120))
+    state_or_region: Mapped[str | None] = mapped_column(String(120))
+    country_code: Mapped[str | None] = mapped_column(String(2))
+    preferred_language: Mapped[str | None] = mapped_column(String(35))
+    profile_visibility: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="private", server_default="private"
+    )

@@ -48,6 +48,15 @@ from app.db.models.provisioning import (
     InstitutionalImportBatch,
     InstitutionalImportRow,
 )
+from app.db.models.student_domain import (
+    StudentAcademicRecord,
+    StudentCareerPreferences,
+    StudentConsent,
+    StudentPortfolioRecord,
+    StudentProfessionalLink,
+    StudentSectionCompletion,
+    StudentSkill,
+)
 from app.db.models.students import StudentProfile
 
 __all__ = [
@@ -87,6 +96,13 @@ __all__ = [
     "RoleDefinition",
     "RoleScopeType",
     "StudentProfile",
+    "StudentAcademicRecord",
+    "StudentCareerPreferences",
+    "StudentConsent",
+    "StudentPortfolioRecord",
+    "StudentProfessionalLink",
+    "StudentSectionCompletion",
+    "StudentSkill",
     "StudentType",
     "University",
     "UniversityStatus",

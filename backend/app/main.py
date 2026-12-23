@@ -21,6 +21,7 @@ from app.services.auth_service import AuthService
 from app.services.email_delivery import EmailDeliveryProvider, SandboxEmailDeliveryProvider
 from app.services.institution_service import InstitutionService
 from app.services.password_service import PasswordService
+from app.services.student_service import StudentService
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ def create_app(
     password_service = PasswordService(resolved_settings)
     auth_service = AuthService(resolved_settings, password_service, resolved_email_provider)
     institution_service = InstitutionService(resolved_settings)
+    student_service = StudentService()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -63,6 +65,7 @@ def create_app(
         application.state.email_provider = resolved_email_provider
         application.state.auth_service = auth_service
         application.state.institution_service = institution_service
+        application.state.student_service = student_service
         logger.info(
             "application_starting",
             extra={
