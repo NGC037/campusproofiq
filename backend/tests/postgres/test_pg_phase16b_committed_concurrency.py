@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import get_settings
 from app.db.tenant_context import (
     set_department_context,
+    set_platform_context,
     set_tenant_context,
     set_user_context,
 )
@@ -90,6 +91,13 @@ def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events()
         run_id = uuid4().hex
         start = asyncio.Event()
 
+        async with factory() as session:
+            await set_platform_context(session)
+            platform_head_before = await session.scalar(
+                text("SELECT last_seq FROM audit_chain_heads WHERE chain_key = 'platform'")
+            )
+            await session.commit()
+
         async def append(index: int) -> None:
             async with factory() as session:
                 await start.wait()
@@ -101,6 +109,8 @@ def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events()
                     action="phase16b.concurrent_test",
                     resource_type="security_test",
                     resource_id=run_id,
+                    # Omitting tenant_id exercises selection from the active
+                    # transaction-local tenant context.
                     metadata={"run_id": run_id, "writer": index},
                 )
                 await session.commit()
@@ -121,8 +131,70 @@ def test_pg_phase16b_concurrent_audit_appends_commit_without_lost_chain_events()
                     {"run_id": run_id},
                 )
                 assert count == 2
+                chain_rows = (
+                    await session.execute(
+                        text(
+                            "SELECT DISTINCT chain_key, tenant_id FROM audit_events "
+                            "WHERE resource_id = :run_id"
+                        ),
+                        {"run_id": run_id},
+                    )
+                ).all()
+                assert len(chain_rows) == 1
+                assert chain_rows[0].chain_key == f"tenant:{tenant_id}"
+                assert chain_rows[0].tenant_id == tenant_id
                 result = await verify_audit_chain(session, tenant_id=tenant_id)
                 assert result.valid
+
+            async with factory() as session:
+                await set_platform_context(session)
+                platform_head_after = await session.scalar(
+                    text("SELECT last_seq FROM audit_chain_heads WHERE chain_key = 'platform'")
+                )
+                assert platform_head_after == platform_head_before
+        finally:
+            await engine.dispose()
+
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(body())
+
+
+def test_pg_platform_audit_append_requires_explicit_platform_context() -> None:
+    raw_url = os.getenv("CAMPUSPROOFIQ_TEST_DATABASE_URL")
+    if not raw_url:
+        pytest.skip("Set CAMPUSPROOFIQ_TEST_DATABASE_URL to the disposable test DB.")
+    if make_url(raw_url).database != "campusproofiq_test":
+        pytest.fail("Platform audit test refuses any database except campusproofiq_test.")
+
+    async def body() -> None:
+        engine = create_async_engine(raw_url, pool_size=1, max_overflow=0)
+        factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        run_id = uuid4().hex
+        try:
+            async with factory() as session:
+                current_user = await session.scalar(text("SELECT current_user"))
+                assert current_user == "campusproof_test_runtime"
+                with pytest.raises(
+                    ValueError,
+                    match="explicit platform or authorized university context",
+                ):
+                    await append_audit_event(
+                        session,
+                        action="phase16b.platform_context_required",
+                        resource_type="security_test",
+                        resource_id=run_id,
+                    )
+                await session.rollback()
+                await set_platform_context(session)
+                event = await append_audit_event(
+                    session,
+                    action="phase16b.platform_context_required",
+                    resource_type="security_test",
+                    resource_id=run_id,
+                )
+                assert event.chain_key == "platform"
+                assert event.tenant_id is None
+                await session.commit()
         finally:
             await engine.dispose()
 

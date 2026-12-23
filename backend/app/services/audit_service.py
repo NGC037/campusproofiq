@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,6 +84,29 @@ async def append_audit_event(
     Uses ``INSERT ... ON CONFLICT DO NOTHING`` followed by ``SELECT ... FOR UPDATE``
     on ``audit_chain_heads`` so concurrent writers serialize cleanly per chain.
     """
+    # The caller's transaction-local RLS scope is the authority for choosing a
+    # chain when tenant_id is omitted. In particular, tenant scope must never
+    # fall through to the platform chain merely because the argument was left
+    # at its default. University scope is retained for the explicitly approved
+    # platform audit policy from migration 0011.
+    scope, context_tenant = (
+        await session.execute(
+            text(
+                "SELECT current_setting('app.scope', true), "
+                "NULLIF(current_setting('app.tenant_id', true), '')"
+            )
+        )
+    ).one()
+    if tenant_id is None:
+        if scope == "tenant" and context_tenant is not None:
+            tenant_id = UUID(context_tenant)
+        elif scope not in {"platform", "university"}:
+            raise ValueError(
+                "Platform audit appends require explicit platform or authorized university context."
+            )
+    elif scope == "tenant" and context_tenant != str(tenant_id):
+        raise ValueError("Audit tenant_id must match the active tenant context.")
+
     chain_key = build_chain_key(tenant_id)
     now_utc = occurred_at.astimezone(UTC) if occurred_at is not None else datetime.now(UTC)
     resolved_request_id = request_id if request_id is not None else request_id_var.get()
