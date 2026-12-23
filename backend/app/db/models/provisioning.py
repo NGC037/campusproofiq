@@ -71,9 +71,7 @@ class InstitutionalImportBatch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     created_rows: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
-    failed_rows: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
+    failed_rows: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

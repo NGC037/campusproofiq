@@ -98,9 +98,7 @@ def build_default_registry(
         if secret.activation_token_id is not None:
             tok = (
                 await session.execute(
-                    select(ActivationToken).where(
-                        ActivationToken.id == secret.activation_token_id
-                    )
+                    select(ActivationToken).where(ActivationToken.id == secret.activation_token_id)
                 )
             ).scalar_one_or_none()
             if tok is None or tok.used_at is not None or tok.invalidated_at is not None:
@@ -207,9 +205,7 @@ class OutboxRelay:
                     await ev_session.rollback()
                     async with self._session_factory() as fail_session:
                         await set_platform_context(fail_session)
-                        await mark_outbox_failed(
-                            fail_session, event.id, error_message=str(exc)
-                        )
+                        await mark_outbox_failed(fail_session, event.id, error_message=str(exc))
                         await fail_session.commit()
                     failed += 1
                     logger.warning(
@@ -250,9 +246,7 @@ class OutboxRelay:
 async def get_outbox_status_counts(session: AsyncSession) -> dict[str, int]:
     """Return outbox event counts grouped by status (platform operators only)."""
     rows = (
-        await session.execute(
-            select(OutboxEvent.status, func.count()).group_by(OutboxEvent.status)
-        )
+        await session.execute(select(OutboxEvent.status, func.count()).group_by(OutboxEvent.status))
     ).all()
     counts = {s.value: 0 for s in OutboxStatus}
     for status_name, cnt in rows:

@@ -445,9 +445,7 @@ async def get_bulk_import(
 # ------------------------------------------------------------------
 # Departments
 # ------------------------------------------------------------------
-@router.post(
-    "/departments", response_model=DepartmentResponse, status_code=status.HTTP_201_CREATED
-)
+@router.post("/departments", response_model=DepartmentResponse, status_code=status.HTTP_201_CREATED)
 async def create_department(
     payload: DepartmentCreateRequest,
     ctx: tuple[AuthenticatedPrincipal, UUID] = Depends(resolve_college_admin_tenant),  # noqa: B008
@@ -491,9 +489,7 @@ async def get_department(
     service: InstitutionService = Depends(get_institution_service),  # noqa: B008
 ) -> DepartmentResponse:
     _, tenant_id = ctx
-    dept = await service.get_department(
-        session, tenant_id=tenant_id, department_id=department_id
-    )
+    dept = await service.get_department(session, tenant_id=tenant_id, department_id=department_id)
     return _map_dept(dept)
 
 

@@ -102,7 +102,7 @@ class PasswordService:
             return False
         try:
             return self._hasher.verify(password_hash, password)
-        except (VerifyMismatchError, VerificationError, InvalidHashError):
+        except VerifyMismatchError, VerificationError, InvalidHashError:
             return False
 
     def needs_rehash(self, password_hash: str) -> bool:

@@ -143,9 +143,7 @@ class AuthService:
         """Create a single-use hashed activation token (invalidates prior unused ones)."""
         await set_platform_context(session, actor_user_id=created_by_user_id)
         current = now or datetime.now(UTC)
-        user = (
-            await session.execute(select(User).where(User.id == user_id))
-        ).scalar_one_or_none()
+        user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
         if user is None:
             raise NotFoundError("User not found.")
 
@@ -336,9 +334,7 @@ class AuthService:
         token_hash = hash_token(raw_refresh_token)
         existing = (
             await session.execute(
-                select(UserSession)
-                .where(UserSession.token_hash == token_hash)
-                .with_for_update()
+                select(UserSession).where(UserSession.token_hash == token_hash).with_for_update()
             )
         ).scalar_one_or_none()
 
@@ -375,9 +371,7 @@ class AuthService:
             await session.execute(select(User).where(User.id == existing.user_id))
         ).scalar_one_or_none()
         if user is None or user.account_status != AccountStatus.ACTIVE.value:
-            reason = (
-                f"account_{user.account_status}" if user is not None else "account_missing"
-            )
+            reason = f"account_{user.account_status}" if user is not None else "account_missing"
             await self._revoke_session_family(
                 session, family_id=existing.family_id, reason=reason, now=current
             )
@@ -465,8 +459,7 @@ class AuthService:
             if assignment.membership_id is not None:
                 membership = memberships.get(assignment.membership_id)
                 membership_active = (
-                    membership is not None
-                    and membership.status == MembershipStatus.ACTIVE.value
+                    membership is not None and membership.status == MembershipStatus.ACTIVE.value
                 )
             grants.append(
                 ActiveRoleGrant(
@@ -627,9 +620,7 @@ class AuthService:
             .values(invalidated_at=current)
         )
         raw_token = generate_opaque_token()
-        expires_at = current + timedelta(
-            minutes=self._settings.password_reset_token_ttl_minutes
-        )
+        expires_at = current + timedelta(minutes=self._settings.password_reset_token_ttl_minutes)
         session.add(
             PasswordResetToken(
                 id=uuid4(),
@@ -731,9 +722,7 @@ class AuthService:
         await set_platform_context(session, actor_user_id=user_id)
         current = now or datetime.now(UTC)
         user = (
-            await session.execute(
-                select(User).where(User.id == user_id).with_for_update()
-            )
+            await session.execute(select(User).where(User.id == user_id).with_for_update())
         ).scalar_one_or_none()
         if user is None or user.account_status != AccountStatus.ACTIVE.value:
             raise UnauthorizedError("Account is not active.", code="ACCOUNT_INACTIVE")

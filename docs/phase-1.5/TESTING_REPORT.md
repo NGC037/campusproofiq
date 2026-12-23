@@ -1,0 +1,5 @@
+# Phase 1.5 testing report
+
+The Phase 1.5 quality gates ran on Python 3.14.2, SQLAlchemy 2.0.59 and the configured local PostgreSQL database. Results: 81 tests passed (80 unit/other and one live PostgreSQL integration test), Ruff passed, strict mypy passed across 52 source files, `pip check` passed, `alembic check` reported no model drift, `alembic current` reported migration head `0011_governance_audit_rls`, `git diff --check` passed, and the targeted secret-pattern scan returned no matches. Pytest emitted a Windows cache-directory warning because its cache path already existed; it did not affect test results.
+
+The PostgreSQL integration test exercises configuration version creation, platform/university/tenant inheritance, optimistic conflict rejection and cross-tenant visibility inside rollback-only test transactions. Unit tests cover registered value validation, safe template rendering and feature flag fail-closed behavior. Database RLS policies use forced row-level security and transaction-local context. Multi-connection committed concurrency and external provider behavior are not directly exercised; do not infer their behavior from unit coverage.

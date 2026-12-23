@@ -48,9 +48,7 @@ class AuditChainHead(Base):
         ForeignKey("colleges.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    last_seq: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, default=0, server_default="0"
-    )
+    last_seq: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
     last_hash: Mapped[str] = mapped_column(
         String(64), nullable=False, default=GENESIS_HASH, server_default=GENESIS_HASH
     )

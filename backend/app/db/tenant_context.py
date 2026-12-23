@@ -21,9 +21,26 @@ async def set_tenant_context(session: AsyncSession, tenant_id: UUID) -> None:
             "SELECT "
             "set_config('app.scope', 'tenant', true), "
             "set_config('app.tenant_id', :tenant_id, true), "
+            "set_config('app.university_id', '', true), "
             "set_config('app.user_id', '', true)"
         ),
         {"tenant_id": str(tenant_id)},
+    )
+
+
+async def set_university_context(
+    session: AsyncSession, university_id: UUID, *, actor_user_id: UUID
+) -> None:
+    """Bind an authorized university grant without granting platform RLS access."""
+    await session.execute(
+        text(
+            "SELECT "
+            "set_config('app.scope', 'university', true), "
+            "set_config('app.university_id', :university_id, true), "
+            "set_config('app.tenant_id', '', true), "
+            "set_config('app.user_id', :user_id, true)"
+        ),
+        {"university_id": str(university_id), "user_id": str(actor_user_id)},
     )
 
 
@@ -40,6 +57,7 @@ async def set_user_context(
             "SELECT "
             "set_config('app.scope', :scope, true), "
             "set_config('app.tenant_id', :tenant_id, true), "
+            "set_config('app.university_id', '', true), "
             "set_config('app.user_id', :user_id, true)"
         ),
         {
@@ -61,6 +79,7 @@ async def set_platform_context(
             "SELECT "
             "set_config('app.scope', 'platform', true), "
             "set_config('app.tenant_id', '', true), "
+            "set_config('app.university_id', '', true), "
             "set_config('app.user_id', :user_id, true)"
         ),
         {"user_id": str(actor_user_id) if actor_user_id is not None else ""},
@@ -74,6 +93,7 @@ async def clear_rls_context(session: AsyncSession) -> None:
             "SELECT "
             "set_config('app.scope', '', true), "
             "set_config('app.tenant_id', '', true), "
+            "set_config('app.university_id', '', true), "
             "set_config('app.user_id', '', true)"
         )
     )

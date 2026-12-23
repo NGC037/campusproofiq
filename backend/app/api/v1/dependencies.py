@@ -32,10 +32,7 @@ def get_client_ip(
 ) -> str:
     """Resolve client IP, trusting proxy headers ONLY from configured proxies."""
     peer_ip = request.client.host if request.client is not None else "unknown"
-    if (
-        settings.trust_proxy_headers
-        and peer_ip in settings.trusted_proxy_ips
-    ):
+    if settings.trust_proxy_headers and peer_ip in settings.trusted_proxy_ips:
         forwarded_for = request.headers.get("X-Forwarded-For", "")
         first_hop = forwarded_for.split(",", 1)[0].strip()
         if first_hop:

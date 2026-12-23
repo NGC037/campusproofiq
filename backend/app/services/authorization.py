@@ -59,10 +59,7 @@ class AuthenticatedPrincipal:
                 continue
             if allowed_roles is not None and grant.role_code not in allowed_roles:
                 continue
-            if (
-                grant.scope_type == RoleScopeType.TENANT
-                and grant.tenant_id == tenant_id
-            ):
+            if grant.scope_type == RoleScopeType.TENANT and grant.tenant_id == tenant_id:
                 return True
             if (
                 grant.scope_type == RoleScopeType.DEPARTMENT
@@ -91,8 +88,7 @@ class AuthenticatedPrincipal:
 
     def has_independent_self_role(self, role_code: RoleCode = RoleCode.STUDENT) -> bool:
         return any(
-            g.scope_type == RoleScopeType.SELF and g.role_code == role_code
-            for g in self.grants
+            g.scope_type == RoleScopeType.SELF and g.role_code == role_code for g in self.grants
         )
 
     def has_company_role(

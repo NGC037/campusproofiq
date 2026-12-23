@@ -118,7 +118,7 @@ async def activate_account(
             raw_token=payload.token,
             new_password=payload.password,
         )
-    except (BadRequestError, RateLimitedError):
+    except BadRequestError, RateLimitedError:
         await session.commit()
         raise
     return MessageResponse(message="Account activated successfully. You may now sign in.")
@@ -158,7 +158,7 @@ async def login(
             ip_address=client_ip,
             user_agent=request.headers.get("User-Agent"),
         )
-    except (UnauthorizedError, RateLimitedError):
+    except UnauthorizedError, RateLimitedError:
         await session.commit()
         raise
     _set_refresh_cookie(response, tokens, settings)
@@ -199,7 +199,7 @@ async def refresh_session(
             ip_address=client_ip,
             user_agent=request.headers.get("User-Agent"),
         )
-    except (UnauthorizedError, RateLimitedError):
+    except UnauthorizedError, RateLimitedError:
         await session.commit()
         raise
     _set_refresh_cookie(response, tokens, settings)
@@ -301,7 +301,7 @@ async def reset_password(
             raw_token=payload.token,
             new_password=payload.new_password,
         )
-    except (BadRequestError, RateLimitedError):
+    except BadRequestError, RateLimitedError:
         await session.commit()
         raise
     _clear_refresh_cookie(response, settings)

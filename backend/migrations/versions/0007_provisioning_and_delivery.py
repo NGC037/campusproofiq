@@ -299,9 +299,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP POLICY IF EXISTS delivery_secrets_isolation ON delivery_secrets;")
     op.execute("DROP POLICY IF EXISTS import_rows_isolation ON institutional_import_rows;")
-    op.execute(
-        "DROP POLICY IF EXISTS import_batches_isolation ON institutional_import_batches;"
-    )
+    op.execute("DROP POLICY IF EXISTS import_batches_isolation ON institutional_import_batches;")
 
     for table in reversed(_RLS_TABLES):
         op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY;")

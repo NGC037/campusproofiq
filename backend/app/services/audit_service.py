@@ -105,9 +105,7 @@ async def append_audit_event(
 
     # Lock chain-head row for the remainder of the transaction.
     head_result = await session.execute(
-        select(AuditChainHead)
-        .where(AuditChainHead.chain_key == chain_key)
-        .with_for_update()
+        select(AuditChainHead).where(AuditChainHead.chain_key == chain_key).with_for_update()
     )
     head = head_result.scalar_one()
 
@@ -227,8 +225,7 @@ def verify_event_sequence(
             checked_count=checked,
             broken_at_seq=expected_head_seq,
             reason=(
-                f"Head sequence mismatch: chain has {checked}, "
-                f"head records {expected_head_seq}."
+                f"Head sequence mismatch: chain has {checked}, head records {expected_head_seq}."
             ),
         )
     if expected_head_hash is not None and prev_hash != expected_head_hash:
@@ -255,9 +252,7 @@ async def verify_audit_chain(
     """Load and cryptographically verify the requested scope's audit hash chain."""
     chain_key = build_chain_key(tenant_id)
     head = (
-        await session.execute(
-            select(AuditChainHead).where(AuditChainHead.chain_key == chain_key)
-        )
+        await session.execute(select(AuditChainHead).where(AuditChainHead.chain_key == chain_key))
     ).scalar_one_or_none()
     events = list(
         (

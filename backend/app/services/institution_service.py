@@ -44,6 +44,7 @@ from app.services.delivery_crypto import (
     encrypt_delivery_secret,
     is_delivery_encryption_configured,
 )
+from app.services.governance_service import effective_integer
 from app.services.import_parser import ParsedImportRow, parse_import_file
 from app.services.outbox_service import enqueue_outbox_event
 from app.services.token_service import generate_opaque_token, hash_token
@@ -335,9 +336,7 @@ class InstitutionService:
         code: str | None = None,
         status: str | None = None,
     ) -> Department:
-        dept = await self.get_department(
-            session, tenant_id=tenant_id, department_id=department_id
-        )
+        dept = await self.get_department(session, tenant_id=tenant_id, department_id=department_id)
         if name is not None:
             clean_name = name.strip()
             if not clean_name:
@@ -465,9 +464,7 @@ class InstitutionService:
                 )
             ).scalar_one_or_none()
             if dup_ident is not None:
-                raise ConflictError(
-                    "Institutional identifier is already assigned in this college."
-                )
+                raise ConflictError("Institutional identifier is already assigned in this college.")
 
         user = User(
             id=uuid4(),
@@ -617,9 +614,7 @@ class InstitutionService:
         total = int((await session.execute(count_stmt)).scalar_one())
 
         rows = (
-            await session.execute(
-                stmt.order_by(User.created_at.desc()).limit(limit).offset(offset)
-            )
+            await session.execute(stmt.order_by(User.created_at.desc()).limit(limit).offset(offset))
         ).all()
 
         results: list[InstitutionalUserDetail] = []
@@ -824,9 +819,7 @@ class InstitutionService:
             target_status == "active"
             and user.account_status == AccountStatus.PENDING_ACTIVATION.value
         ):
-            raise BadRequestError(
-                "Pending accounts must be activated via their activation link."
-            )
+            raise BadRequestError("Pending accounts must be activated via their activation link.")
 
         prev_status = user.account_status
         user.account_status = target_status
@@ -942,9 +935,13 @@ class InstitutionService:
             errors.append(f"Unknown or unsupported role_code '{role_raw}'.")
 
         acct_type = (
-            v.get("account_type", "")
-            or ("college_connected" if role_raw == RoleCode.STUDENT.value else "staff")
-        ).strip().lower()
+            (
+                v.get("account_type", "")
+                or ("college_connected" if role_raw == RoleCode.STUDENT.value else "staff")
+            )
+            .strip()
+            .lower()
+        )
         if acct_type not in {"college_connected", "staff"}:
             errors.append(
                 f"Invalid account_type '{acct_type}' (allowed: college_connected, staff)."
@@ -1008,12 +1005,34 @@ class InstitutionService:
     ) -> InstitutionalImportBatch:
         """Parse and validate CSV/XLSX import file without creating any users."""
         current = now or datetime.now(UTC)
+        # Effective configuration reads must honor the importing tenant's RLS scope.
+        from app.db.tenant_context import set_tenant_context
+
+        await set_tenant_context(session, tenant_id)
+        max_file_bytes = await effective_integer(
+            session,
+            key="institution.import.max_file_bytes",
+            fallback=self._settings.import_max_file_bytes,
+        )
+        max_rows = await effective_integer(
+            session, key="institution.import.max_rows", fallback=self._settings.import_max_rows
+        )
+        max_uncompressed_bytes = await effective_integer(
+            session,
+            key="institution.import.max_uncompressed_bytes",
+            fallback=self._settings.import_max_uncompressed_bytes,
+        )
+        preview_ttl_hours = await effective_integer(
+            session,
+            key="institution.import.preview_ttl_hours",
+            fallback=self._settings.import_preview_ttl_hours,
+        )
         parsed = parse_import_file(
             filename=filename,
             content=content,
-            max_file_bytes=self._settings.import_max_file_bytes,
-            max_rows=self._settings.import_max_rows,
-            max_uncompressed_bytes=self._settings.import_max_uncompressed_bytes,
+            max_file_bytes=max_file_bytes,
+            max_rows=max_rows,
+            max_uncompressed_bytes=max_uncompressed_bytes,
         )
         checksum = hashlib.sha256(content).hexdigest()
         resolved_key = (
@@ -1093,7 +1112,7 @@ class InstitutionService:
             import_mode="partial_success",
             status="previewed",
             total_rows=len(parsed.rows),
-            expires_at=current + timedelta(hours=self._settings.import_preview_ttl_hours),
+            expires_at=current + timedelta(hours=preview_ttl_hours),
         )
         session.add(batch)
         await session.flush()
@@ -1139,9 +1158,7 @@ class InstitutionService:
                     graduation_year=int(cleaned["graduation_year"])
                     if cleaned["graduation_year"] is not None
                     else None,
-                    account_type=str(cleaned["account_type"])
-                    if cleaned["account_type"]
-                    else None,
+                    account_type=str(cleaned["account_type"]) if cleaned["account_type"] else None,
                     role_code=str(cleaned["role_code"]) if cleaned["role_code"] else None,
                     validation_errors_json=row_errors,
                 )
@@ -1258,9 +1275,7 @@ class InstitutionService:
         batch.failed_rows = failed_count
         batch.completed_at = current
         batch.status = (
-            "completed_with_errors"
-            if (batch.invalid_rows > 0 or failed_count > 0)
-            else "completed"
+            "completed_with_errors" if (batch.invalid_rows > 0 or failed_count > 0) else "completed"
         )
         await session.flush()
 

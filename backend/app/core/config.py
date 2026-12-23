@@ -151,9 +151,7 @@ class Settings(BaseSettings):
         except (binascii.Error, ValueError) as exc:
             raise ValueError("DELIVERY_ENCRYPTION_KEY must be valid base64.") from exc
         if len(decoded) != 32:
-            raise ValueError(
-                "DELIVERY_ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)."
-            )
+            raise ValueError("DELIVERY_ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256).")
         return SecretStr(raw)
 
     @field_validator("database_url")
@@ -174,9 +172,7 @@ class Settings(BaseSettings):
             if self.debug:
                 raise ValueError(f"DEBUG cannot be enabled in '{self.app_env}' environment.")
             if self.database_url is None:
-                raise ValueError(
-                    f"DATABASE_URL is required in '{self.app_env}' environment."
-                )
+                raise ValueError(f"DATABASE_URL is required in '{self.app_env}' environment.")
             if "*" in self.cors_allowed_origins:
                 raise ValueError(
                     f"Wildcard CORS origin '*' is not permitted in '{self.app_env}' environment."

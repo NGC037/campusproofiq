@@ -255,9 +255,7 @@ def _parse_xlsx(
     try:
         wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     except Exception as exc:
-        raise BadRequestError(
-            "Unable to read .xlsx workbook.", code="MALFORMED_IMPORT"
-        ) from exc
+        raise BadRequestError("Unable to read .xlsx workbook.", code="MALFORMED_IMPORT") from exc
 
     try:
         ws = wb.active

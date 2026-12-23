@@ -42,7 +42,9 @@ def upgrade() -> None:
             "(tenant_id IS NOT NULL AND chain_key = 'tenant:' || tenant_id::text)",
             name=op.f("ck_audit_chain_heads_chain_key_matches_tenant"),
         ),
-        sa.CheckConstraint("last_seq >= 0", name=op.f("ck_audit_chain_heads_last_seq_non_negative")),
+        sa.CheckConstraint(
+            "last_seq >= 0", name=op.f("ck_audit_chain_heads_last_seq_non_negative")
+        ),
         sa.CheckConstraint(
             "char_length(last_hash) = 64",
             name=op.f("ck_audit_chain_heads_last_hash_sha256_len"),
