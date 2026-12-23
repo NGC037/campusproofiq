@@ -168,6 +168,14 @@ class StudentPortfolioRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "('student_provided','evidence_submitted','under_review','verified','rejected','expired')",
             name="verification_status_valid",
         ),
+        CheckConstraint(
+            "(record_type = 'project' AND credential_identifier IS NULL AND role IS NULL) OR "
+            "(record_type = 'experience' AND organization IS NOT NULL AND role IS NOT NULL "
+            "AND credential_identifier IS NULL) OR "
+            "(record_type = 'achievement' AND organization IS NOT NULL AND role IS NULL "
+            "AND is_team IS NULL AND technologies = '[]'::jsonb)",
+            name="record_type_fields_valid",
+        ),
         Index(
             "ix_student_portfolio_profile_type",
             "student_profile_id",
@@ -268,6 +276,8 @@ class StudentSectionCompletion(UUIDPrimaryKeyMixin, Base):
     section_key: Mapped[str] = mapped_column(String(64), nullable=False)
     completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     missing_fields: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    config_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="platform")
+    config_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

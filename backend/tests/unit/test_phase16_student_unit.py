@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.core.errors import ConflictError
-from app.db.models.enums import StudentType
+from app.core.errors import AppError, ConflictError
+from app.db.models.enums import RoleCode, RoleScopeType, StudentType
 from app.db.models.student_domain import (
     StudentAcademicRecord,
     StudentCareerPreferences,
@@ -26,7 +26,12 @@ from app.schemas.student import (
     StudentSkillUpdateRequest,
     validate_safe_http_url,
 )
-from app.services.student_service import _check_concurrency, compute_completeness_snapshot
+from app.services.authorization import ActiveRoleGrant, AuthenticatedPrincipal
+from app.services.student_service import (
+    StudentService,
+    _check_concurrency,
+    compute_completeness_snapshot,
+)
 
 
 def test_personal_update_rejects_mass_assignment_and_traversal() -> None:
@@ -63,6 +68,16 @@ def test_academic_and_portfolio_date_order_and_verification_locked() -> None:
             institution_name="VPP",
             starts_on=date(2025, 6, 1),
             ends_on=date(2024, 6, 1),
+        )
+    with pytest.raises(ValidationError):
+        StudentPortfolioRecordCreateRequest(
+            record_type="project", title="Invalid", credential_identifier="CERT-1"
+        )
+    with pytest.raises(ValidationError):
+        StudentPortfolioRecordCreateRequest(record_type="experience", title="Invalid")
+    with pytest.raises(ValidationError):
+        StudentPortfolioRecordCreateRequest(
+            record_type="achievement", title="Invalid", organization="Issuer", role="Developer"
         )
     with pytest.raises(ValidationError):
         StudentAcademicRecordCreateRequest(
@@ -186,3 +201,45 @@ def test_optimistic_concurrency_check() -> None:
     _check_concurrency(now, now)
     with pytest.raises(ConflictError):
         _check_concurrency(now, now - timedelta(seconds=5))
+
+
+def _principal(grants: tuple[ActiveRoleGrant, ...]) -> AuthenticatedPrincipal:
+    return AuthenticatedPrincipal(
+        user_id=uuid4(), session_id=uuid4(), session_family_id=uuid4(), email="x@example.edu",
+        full_name="Test", account_status="active", grants=grants,
+    )
+
+
+def test_department_authorization_requires_matching_department_grant() -> None:
+    tenant, dept_a, dept_b = uuid4(), uuid4(), uuid4()
+    principal = _principal((ActiveRoleGrant(
+        role_code=RoleCode.MENTOR, scope_type=RoleScopeType.DEPARTMENT,
+        tenant_id=tenant, department_id=dept_a,
+    ),))
+    prof = StudentProfile(
+        id=uuid4(), user_id=uuid4(), student_type=StudentType.COLLEGE_CONNECTED.value,
+        tenant_id=tenant, department_id=dept_b,
+    )
+    assert not StudentService._has_staff_grant_for_student(
+        principal, tenant, prof.department_id
+    )
+    assert StudentService._has_staff_grant_for_student(principal, tenant, dept_a)
+
+    tpo = _principal((ActiveRoleGrant(
+        role_code=RoleCode.TP_OFFICER, scope_type=RoleScopeType.TENANT, tenant_id=tenant,
+    ),))
+    assert StudentService._has_staff_grant_for_student(tpo, tenant, dept_b)
+    foreign_tpo = _principal((ActiveRoleGrant(
+        role_code=RoleCode.TP_OFFICER, scope_type=RoleScopeType.TENANT, tenant_id=uuid4(),
+    ),))
+    assert not StudentService._has_staff_grant_for_student(foreign_tpo, tenant, dept_b)
+
+    tenant_scoped_mentor = _principal((ActiveRoleGrant(
+        role_code=RoleCode.MENTOR, scope_type=RoleScopeType.TENANT, tenant_id=tenant,
+    ),))
+    assert not StudentService._has_staff_grant_for_student(tenant_scoped_mentor, tenant, dept_b)
+
+
+def test_evidence_reference_is_rejected_until_approved_evidence_service_exists() -> None:
+    with pytest.raises(AppError, match="Evidence references are unavailable"):
+        StudentService._reject_unbacked_evidence_reference(uuid4())

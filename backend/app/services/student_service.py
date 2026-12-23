@@ -26,7 +26,7 @@ from app.db.models.student_domain import (
     StudentSkill,
 )
 from app.db.models.students import StudentProfile
-from app.db.tenant_context import set_platform_context, set_tenant_context, set_user_context
+from app.db.tenant_context import set_tenant_context, set_user_context
 from app.schemas.student import (
     StudentAcademicRecordCreateRequest,
     StudentAcademicRecordUpdateRequest,
@@ -62,6 +62,11 @@ _SECTION_GUIDANCE: dict[str, str] = {
     "career": "Select at least one preferred career role in career preferences.",
     "skills": "Claim at least one skill from the platform skill catalogue.",
 }
+
+_COMPLETENESS_FIELDS = frozenset({
+    "display_name", "city", "bio", "graduation_year", "qualification",
+    "preferred_roles", "claimed_skill",
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +151,13 @@ def compute_completeness_snapshot(
     for sec_key, spec in raw_sections.items():
         weight = int(spec.get("weight", 0))
         required = list(spec.get("required", []))
+        unsupported = [field for field in required if field not in _COMPLETENESS_FIELDS]
+        if unsupported:
+            fields = ", ".join(unsupported)
+            raise BadRequestError(
+                f"Completeness configuration contains unsupported fields: {fields}.",
+                code="INVALID_COMPLETENESS_CONFIGURATION",
+            )
         missing = [f for f in required if not _has_field(f)]
         is_optional = weight == 0 and len(required) == 0
         if is_optional:
@@ -183,6 +195,29 @@ def compute_completeness_snapshot(
 
 class StudentService:
     """Authoritative service for student identity, profile, skills, and consent."""
+
+    @staticmethod
+    def _has_staff_grant_for_student(
+        principal: AuthenticatedPrincipal, tenant_id: UUID, department_id: UUID | None
+    ) -> bool:
+        return any(
+            g.membership_active
+            and g.tenant_id == tenant_id
+            and (
+                (
+                    g.scope_type == RoleScopeType.TENANT
+                    and g.role_code in {RoleCode.COLLEGE_ADMIN, RoleCode.TP_OFFICER}
+                )
+                or (
+                    g.scope_type == RoleScopeType.DEPARTMENT
+                    and g.department_id is not None
+                    and g.department_id == department_id
+                    and g.role_code
+                    in {RoleCode.DEPARTMENT_COORDINATOR, RoleCode.MENTOR}
+                )
+            )
+            for g in principal.grants
+        )
 
     async def resolve_own_profile(
         self, session: AsyncSession, principal: AuthenticatedPrincipal
@@ -232,15 +267,9 @@ class StudentService:
 
         # Recruiters never get implicit unrestricted access to student profiles
         if principal.has_platform_role():
-            await set_platform_context(session, actor_user_id=principal.user_id)
-            prof = (
-                await session.execute(
-                    select(StudentProfile).where(StudentProfile.id == student_id)
-                )
-            ).scalar_one_or_none()
-            if prof is None:
-                raise NotFoundError("Student profile not found.")
-            return StudentAccessContext(profile=prof, is_owner=False)
+            raise ForbiddenError(
+                "Platform support access requires an approved audited break-glass workflow."
+            )
 
         # Institutional staff may only access college_connected students in their active tenant
         candidate_tenants = {
@@ -263,11 +292,10 @@ class StudentService:
             ).scalar_one_or_none()
             if prof is not None:
                 # Department-scoped grants must match the student's department
-                if principal.has_tenant_role(
-                    tenant_id,
-                    allowed_roles=_INSTITUTIONAL_READ_ROLES,
-                    department_id=prof.department_id,
-                ):
+                permitted = self._has_staff_grant_for_student(
+                    principal, tenant_id, prof.department_id
+                )
+                if permitted:
                     return StudentAccessContext(profile=prof, is_owner=False)
                 raise ForbiddenError("Department scope does not permit viewing this student.")
 
@@ -290,6 +318,9 @@ class StudentService:
             "source": source,
         }
         if extra:
+            reserved = set(meta)
+            if reserved.intersection(extra):
+                raise ValueError("Audit metadata cannot override protected identity fields.")
             meta.update(extra)
         await append_audit_event(
             session,
@@ -351,6 +382,8 @@ class StudentService:
                     section_key=sec.section_key,
                     completed=sec.completed,
                     missing_fields=sec.missing_fields,
+                    config_scope=config_scope,
+                    config_version=config_version,
                     updated_at=now,
                 )
                 .on_conflict_do_update(
@@ -361,6 +394,8 @@ class StudentService:
                     set_={
                         "completed": sec.completed,
                         "missing_fields": sec.missing_fields,
+                        "config_scope": config_scope,
+                        "config_version": config_version,
                         "updated_at": now,
                     },
                 )
@@ -612,6 +647,7 @@ class StudentService:
         actor_user_id: UUID,
         data: StudentAcademicRecordCreateRequest,
     ) -> StudentAcademicRecord:
+        self._reject_unbacked_evidence_reference(data.evidence_reference_id)
         if data.department_id is not None:
             if profile.tenant_id is None:
                 raise BadRequestError("Independent students cannot reference a college department.")
@@ -681,6 +717,7 @@ class StudentService:
         _check_concurrency(rec.updated_at, data.expected_updated_at)
 
         updates = data.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
+        self._reject_unbacked_evidence_reference(updates.get("evidence_reference_id"))
         new_start = updates.get("starts_on", rec.starts_on)
         new_end = updates.get("ends_on", rec.ends_on)
         if new_start and new_end and new_end < new_start:
@@ -713,6 +750,7 @@ class StudentService:
             section="academic",
             extra={"record_id": str(rec.id)},
         )
+        await self.recompute_completeness(session, profile)
         return rec
 
     async def archive_academic_record(
@@ -782,6 +820,15 @@ class StudentService:
         if entry.scope_type == "tenant" and entry.scope_id != tenant_id:
             raise ForbiddenError("Cannot reference another tenant's master-data entry.")
         return entry
+
+    @staticmethod
+    def _reject_unbacked_evidence_reference(evidence_reference_id: UUID | None) -> None:
+        if evidence_reference_id is not None:
+            raise BadRequestError(
+                "Evidence references are unavailable until the approved evidence service "
+                "is connected.",
+                code="EVIDENCE_REFERENCE_UNAVAILABLE",
+            )
 
     async def list_skills(
         self,
@@ -904,6 +951,7 @@ class StudentService:
             section="skills",
             extra={"skill_code": str(row[1])},
         )
+        await self.recompute_completeness(session, profile)
         return skill, str(row[1]), str(row[2])
 
     async def remove_or_archive_skill(
@@ -984,6 +1032,15 @@ class StudentService:
         actor_user_id: UUID,
         data: StudentPortfolioRecordCreateRequest,
     ) -> StudentPortfolioRecord:
+        self._reject_unbacked_evidence_reference(data.evidence_reference_id)
+        self._validate_portfolio_values(
+            record_type=data.record_type,
+            organization=data.organization,
+            role=data.role,
+            is_team=data.is_team,
+            credential_identifier=data.credential_identifier,
+            technologies=data.technologies,
+        )
         if data.category_entry_id is not None:
             cat_map = {
                 "experience": "experience_type",
@@ -1053,10 +1110,21 @@ class StudentService:
             raise NotFoundError("Portfolio record not found.")
         _check_concurrency(rec.updated_at, data.expected_updated_at)
         updates = data.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
+        self._reject_unbacked_evidence_reference(updates.get("evidence_reference_id"))
         new_start = updates.get("starts_on", rec.starts_on)
         new_end = updates.get("ends_on", rec.ends_on)
         if new_start and new_end and new_end < new_start:
             raise BadRequestError("ends_on cannot be earlier than starts_on.")
+        candidate: dict[str, Any] = {
+            "record_type": rec.record_type,
+            "organization": rec.organization,
+            "role": rec.role,
+            "is_team": rec.is_team,
+            "credential_identifier": rec.credential_identifier,
+            "technologies": rec.technologies,
+        }
+        candidate.update(updates)
+        self._validate_portfolio_values(**candidate)
         for k, v in updates.items():
             setattr(rec, k, v)
         rec.verification_status = "student_provided"
@@ -1071,6 +1139,35 @@ class StudentService:
             extra={"record_id": str(rec.id)},
         )
         return rec
+
+    @staticmethod
+    def _validate_portfolio_values(
+        *,
+        record_type: str,
+        organization: str | None,
+        role: str | None,
+        is_team: bool | None,
+        credential_identifier: str | None,
+        technologies: list[str],
+    ) -> None:
+        if record_type == "project" and (credential_identifier is not None or role is not None):
+            raise BadRequestError(
+                "Project records cannot include credential or experience-only fields."
+            )
+        if record_type == "experience" and (
+            not organization or not role or is_team is not None or credential_identifier is not None
+        ):
+            raise BadRequestError(
+                "Experience records require organization and role and cannot include "
+                "credential fields."
+            )
+        if record_type == "achievement" and (
+            not organization or role is not None or is_team is not None or technologies
+        ):
+            raise BadRequestError(
+                "Achievement records require an issuer and cannot include experience "
+                "or project fields."
+            )
 
     async def archive_portfolio_record(
         self,
@@ -1116,7 +1213,7 @@ class StudentService:
                 await session.execute(
                     select(StudentConsent)
                     .where(StudentConsent.student_profile_id == profile_id)
-                    .order_by(StudentConsent.created_at.asc())
+                    .order_by(StudentConsent.created_at.asc(), StudentConsent.id.asc())
                 )
             ).scalars()
         )
@@ -1186,12 +1283,21 @@ class StudentService:
                 "Independent students do not participate in institutional sharing."
             )
         if profile.is_minor and data.status == "granted" and data.purpose in {
+            "institution_sharing",
             "recruiter_discovery",
             "marketplace",
         }:
             raise ForbiddenError(
                 "Minor accounts cannot grant external discovery consent."
             )
+
+        # Serialize consent transitions per profile and prevent redundant grants/withdrawals.
+        await session.execute(
+            select(StudentProfile.id).where(StudentProfile.id == profile.id).with_for_update()
+        )
+        latest = await self.get_active_consents(session, profile.id)
+        if latest.get(data.purpose) == data.status:
+            raise ConflictError("Consent already has this status.")
 
         scopes = await _resolve_student_scopes(session, profile)
         policy_version, _, _ = await resolve_configuration(

@@ -300,12 +300,29 @@ def test_pg_student_full_profile_academics_skills_portfolio_completeness_and_his
                                 json={
                                     "record_type": "project",
                                     "title": "Placement Portal",
+                                    "is_team": False,
                                     "technologies": ["Python", "FastAPI"],
                                     "external_url": "https://github.com/asha/portal",
                                 },
                             )
                             assert r_proj.status_code == 201
                             assert r_proj.json()["verification_status"] == "student_provided"
+
+                            # Unbacked evidence references fail closed (no evidence system exists).
+                            r_evidence = await client.post(
+                                "/api/v1/students/me/academics",
+                                headers=hdr,
+                                json={
+                                    "qualification": "B.E.",
+                                    "institution_name": "Student College",
+                                    "evidence_reference_id": str(uuid4()),
+                                },
+                            )
+                            assert r_evidence.status_code == 400
+                            assert (
+                                r_evidence.json()["error"]["code"]
+                                == "EVIDENCE_REFERENCE_UNAVAILABLE"
+                            )
 
                             # 9. Completeness should now be 100%
                             r_comp = await client.get(

@@ -309,6 +309,19 @@ class StudentPortfolioRecordCreateRequest(BaseModel):
     def _validate_dates(self) -> StudentPortfolioRecordCreateRequest:
         if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
             raise ValueError("ends_on cannot be earlier than starts_on.")
+        if self.record_type == "project" and (
+            self.credential_identifier is not None or self.role is not None
+        ):
+            raise ValueError("Projects cannot include credential or experience-only fields.")
+        if self.record_type == "experience" and (not self.organization or not self.role):
+            raise ValueError("Experience records require organization and role.")
+        if self.record_type == "achievement" and (
+            not self.organization
+            or self.role is not None
+            or self.is_team is not None
+            or self.technologies
+        ):
+            raise ValueError("Achievements require an issuer and cannot include experience fields.")
         return self
 
 
@@ -340,6 +353,12 @@ class StudentPortfolioRecordUpdateRequest(BaseModel):
         if v is None:
             return None
         return _clean_text_list(v, max_items=30, max_len=64)
+
+    @model_validator(mode="after")
+    def _validate_dates(self) -> StudentPortfolioRecordUpdateRequest:
+        if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
+            raise ValueError("ends_on cannot be earlier than starts_on.")
+        return self
 
 
 class StudentPortfolioRecordResponse(BaseModel):
